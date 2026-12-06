@@ -280,7 +280,7 @@ export function normalizeDesktopCss(document: CmsDocument): CmsDocument {
 
 /** A failed save may already have dropped an old About preview's HTML while retaining its
  * generated CSS in either owner. Recover that draft without touching text or live slot styles. */
-function normalizeCapturedPreviewCss(document: CmsDocument): CmsDocument {
+export function normalizeCapturedPreviewCss(document: CmsDocument): CmsDocument {
   const owners = document.presentation.pages.filter((page) => ['/', '/about'].includes(page.path))
   const hasPreview = (css: string) => /preview-(?:desktop|mobile)-home-/i.test(css)
   if (
