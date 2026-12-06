@@ -152,6 +152,7 @@ test.describe('mobile viewport chrome', () => {
       page,
       context,
     }) => {
+      await page.clock.setFixedTime(new Date('2026-09-14T07:00:00Z'))
       await installPublicBackend(context)
       await context.addCookies([
         { name: 'bladeblend_storage_preferences', value: 'essential', url: harnessOrigin },

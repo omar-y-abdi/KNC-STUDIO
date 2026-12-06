@@ -218,3 +218,50 @@ describe('Studio adoption of ordinary Desktop-width CSS (G16)', () => {
     },
   )
 })
+
+// A failed Home save can leave generated About-preview rules after their old markup is gone.
+it('recovers oversized captured preview CSS without losing copy or live Home and About styles', () => {
+  const document = storedDocument()
+  const about = document.presentation.pages[0]
+  if (!about) throw new Error('Missing About fixture')
+  const home = structuredClone(about)
+  home.id = '10000000-0000-4000-8000-000000000001'
+  home.path = '/'
+  const obsolete = Array.from(
+    { length: 2200 },
+    (_, index) => `#preview-desktop-home-${index + 10}{padding:17px;color:red}`,
+  ).join('')
+  const kept =
+    '#preview-desktop-home-1{color:blue}' +
+    '#preview-mobile-home-2{color:green}' +
+    '#owner-offset{color:purple}'
+  const polluted = kept + obsolete + '@media(max-width:768px){#preview-mobile-home-99{width:12px}}'
+  for (const lang of ['sv', 'en'] as const) {
+    home.content[lang] = {
+      html: '<main data-knc-native="1"><div id="preview-desktop-home-1">Live Home slot</div></main>',
+      css: { light: polluted, dark: polluted },
+    }
+    about.content[lang] = {
+      html: '<section data-knc-native="1"><h2 id="preview-mobile-home-2">Recovered English copy</h2></section>',
+      css: { light: polluted, dark: polluted },
+    }
+  }
+  document.presentation.pages = [home, about]
+  const before = structuredClone(document)
+  expect(() => validateDocument(document)).toThrow('Ange högst 100000 tecken.')
+  const recovered = normalizeDocument(document)
+  expect(() => validateDocument(recovered)).not.toThrow()
+  for (const page of recovered.presentation.pages)
+    for (const lang of ['sv', 'en'] as const) {
+      const original = before.presentation.pages.find((item) => item.id === page.id)
+      if (!original) throw new Error('Missing original fixture')
+      expect(page.content[lang].html).toBe(original.content[lang].html)
+      for (const css of Object.values(page.content[lang].css)) {
+        expect(css).toContain(kept)
+        expect(css).not.toContain('#preview-desktop-home-10{')
+        expect(css).not.toContain('#preview-mobile-home-99{')
+      }
+    }
+  expect(document).toEqual(before)
+  expect(normalizeDocument(recovered)).toBe(recovered)
+})

@@ -30,7 +30,11 @@ import {
   CORE_PAGE_IDS,
 } from './corePages'
 import { CmsDraft, mergeCmsDocuments, restoreRevision, serialize } from './draft'
-import { normalizeDocument, unresolvedMarqueeZoom } from './normalizeDocument'
+import {
+  normalizeCapturedPreviewCss,
+  normalizeDocument,
+  unresolvedMarqueeZoom,
+} from './normalizeDocument'
 import { cmsApi } from './api'
 import { CmsEditor, type EditorHandle } from './Editor'
 import { CmsEditorBoundary } from './EditorBoundary'
@@ -483,6 +487,14 @@ export function CmsStudio({ onExit }: { onExit: () => void }): JSX.Element {
     }
     setBusy(true)
     try {
+      // Export removes preview HTML for both themes. Repair the untouched sheet before saving,
+      // so adopting the response cannot leave an already published edit dirty again.
+      const previous = draft.document
+      const normalized = normalizeCapturedPreviewCss(previous)
+      if (normalized !== previous) {
+        draft.amend(normalized)
+        layouts.current.follow(previous, normalized, draft.base)
+      }
       const request = draft.beginSave()
       // cms-studio validates and sanitizes the document as part of publication.
       const result = await cmsApi.publish(
