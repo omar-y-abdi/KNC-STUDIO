@@ -99,16 +99,19 @@ export function* composedCanvasPasses(
     .querySelector('[data-knc-surface="about"]')
   if (!source) return content
   const css = content.sheet
-  walk(css, {
-    visit: 'Rule',
-    enter(rule, item, list) {
-      if (namesId(rule.prelude, isPreviewId) && item && list) list.remove(item)
-    },
-  })
+  // About is the named section at a runtime slot boundary, on both Home surfaces.
+  const slots = [...doc.querySelectorAll('[data-knc-slot]')].filter((slot) =>
+    slot.querySelector(':scope > section[aria-labelledby]'),
+  )
+  // Native capture materialized styles for these old previews before composition replaced them.
+  // Retire both copies, including the deferred one, without touching another Home slot or About.
+  const replaced = new Set(slots.flatMap((slot) => [...slot.querySelectorAll('[id]')]))
+  const retired = new Set([...replaced].map((node) => node.id))
+  for (const node of doc.querySelectorAll('[id]')) if (!replaced.has(node)) retired.delete(node.id)
+  for (const node of [source, ...source.querySelectorAll('[id]')]) retired.delete(node.id)
+  dropSelectors(css, idsIn(retired))
   let inactive = false
-  for (const slot of doc.querySelectorAll('[data-knc-slot]')) {
-    // About is the named section at a runtime slot boundary, on both Home surfaces.
-    if (!slot.querySelector(':scope > section[aria-labelledby]')) continue
+  for (const slot of slots) {
     if (slot.closest(`[data-knc-surface="${device.toLowerCase()}-home"]`)) {
       // An editor-only boundary allows descendants to retain their canonical identities.
       // Export restores the runtime slot and writes this subtree back to the About owner.

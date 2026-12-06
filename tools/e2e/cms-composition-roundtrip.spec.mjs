@@ -1183,6 +1183,102 @@ async function openAdoptedFixture(page, context, { aboutCss = '', homeCss = '', 
   return { backend, adopted }
 }
 
+test('English About copy publishes from an existing Home capture within the CSS limit', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  // A published capture still holds both old About previews, unlike the adopted base fixture.
+  const liveHome = JSON.parse(
+    gunzipSync(
+      await readFile(new URL('./fixtures/home-about-capture.en.json.gz', import.meta.url)),
+    ),
+  )
+  const { backend, adopted } = await openAdoptedFixture(page, context, {
+    prepare(presentation) {
+      presentation.pages.find((item) => item.path === '/').content.en = liveHome
+    },
+  })
+  const aboutOf = (document) =>
+    document.presentation.pages.find((item) => item.path === '/about').content
+  await page.getByRole('button', { name: 'EN', exact: true }).click()
+  await page.getByRole('button', { name: 'Ljus', exact: true }).click()
+  const text = 'Craft, care and a fresh perspective.'
+  await page.evaluate(async (text) => {
+    const { cmsGrapes } = await import('/tools/e2e/admin-harness.tsx')
+    const [heading, ...others] = cmsGrapes.editors.at(-1).getWrapper().find('#om-oss-heading')
+    if (!heading?.getEl()?.closest('[data-editor-about-slot]') || others.length)
+      throw new Error('The composed About must hold the one editable heading')
+    heading.components(text)
+  }, text)
+  await page.getByRole('button', { name: 'Mobil', exact: true }).click()
+  await page.getByRole('button', { name: 'Dator', exact: true }).click()
+  await page.getByRole('button', { name: 'Publicera', exact: true }).click()
+  await expect(page.locator('.cms-status')).toHaveText(/^Publicerad/, { timeout: 45000 })
+  const saved = aboutOf(backend.document)
+  assert.ok(saved.en.html.includes(text), 'The English edit reaches the saved About page')
+  assert.equal(saved.sv.html, aboutOf(adopted).sv.html, 'Swedish copy stays unchanged')
+  const home = backend.document.presentation.pages.find((item) => item.path === '/')
+  assert.ok(home.content.en.css.light.length <= 100000, 'A text edit stays publishable')
+  await page.reload()
+  await page.evaluate(async () =>
+    (await import('/tools/e2e/admin-harness.tsx')).mountCmsStudioHarness(),
+  )
+  await page.getByRole('button', { name: 'EN', exact: true }).click()
+  await expect(page.frameLocator('.gjs-frame').first().locator('#om-oss-heading')).toHaveText(text)
+
+  // Recover a draft already rejected by the old exporter, without requiring another edit.
+  const recoveredText = 'My English copy survived the failed save.'
+  await page.evaluate(
+    async ({ text, recoveredText }) => {
+      const { cmsApi } = await import('/modules/studio/src/api.ts')
+      const { cmsBackups } = await import('/modules/studio/src/backup.ts')
+      const state = await cmsApi.state()
+      const draft = globalThis.structuredClone(state.document)
+      const about = draft.presentation.pages.find((item) => item.path === '/about')
+      about.content.en.html = about.content.en.html.replace(text, recoveredText)
+      const leaked = Array.from(
+        { length: 2200 },
+        (_, index) => `#preview-desktop-home-${index + 10000}{padding:17px;color:red}`,
+      ).join('')
+      for (const owner of draft.presentation.pages.filter((item) =>
+        ['/', '/about'].includes(item.path),
+      ))
+        owner.content.en.css.light += leaked
+      const session = await cmsBackups()
+      session.schedule(
+        {
+          document: draft,
+          base: state.document,
+          revision: state.revision,
+          fingerprint: state.fingerprint,
+        },
+        (error) => {
+          throw error
+        },
+      )
+      await session.flush()
+    },
+    { text, recoveredText },
+  )
+  await page.reload()
+  await page.evaluate(async () =>
+    (await import('/tools/e2e/admin-harness.tsx')).mountCmsStudioHarness(),
+  )
+  await page.getByRole('button', { name: 'Publicera', exact: true }).click()
+  await expect(page.locator('.cms-status')).toHaveText(/^Publicerad/, { timeout: 45000 })
+  assert.ok(
+    aboutOf(backend.document).en.html.includes(recoveredText),
+    'Recovered copy is published',
+  )
+  for (const owner of backend.document.presentation.pages.filter((item) =>
+    ['/', '/about'].includes(item.path),
+  )) {
+    assert.ok(owner.content.en.css.light.length <= 100000)
+    assert.ok(!owner.content.en.css.light.includes('#preview-desktop-home-10000{'))
+  }
+})
+
 for (const trigger of ['switch', 'idle', 'layers']) {
   test(`inactive About is built on ${trigger}, once, without changing adopted saved bytes`, async ({
     page,

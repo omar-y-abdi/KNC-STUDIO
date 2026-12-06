@@ -1,4 +1,5 @@
 import { generate, ident, parse, walk, type CssNode, type Rule } from 'css-tree'
+import { parseFragment, type DefaultTreeAdapterMap } from 'parse5'
 import type { CmsDocument } from '@bladeblend/content-contracts/cms'
 import { repairDesktopCss } from '@bladeblend/content-contracts/cms-device-css'
 import { dropDocumentChrome } from '@bladeblend/content-contracts/site-page'
@@ -277,13 +278,76 @@ export function normalizeDesktopCss(document: CmsDocument): CmsDocument {
     : { ...document, presentation: { ...document.presentation, pages } }
 }
 
+/** A failed save may already have dropped an old About preview's HTML while retaining its
+ * generated CSS in either owner. Recover that draft without touching text or live slot styles. */
+function normalizeCapturedPreviewCss(document: CmsDocument): CmsDocument {
+  const owners = document.presentation.pages.filter((page) => ['/', '/about'].includes(page.path))
+  const hasPreview = (css: string) => /preview-(?:desktop|mobile)-home-/i.test(css)
+  if (
+    !owners.some((page) =>
+      Object.values(page.content).some((v) => Object.values(v.css).some(hasPreview)),
+    )
+  )
+    return document
+  const ids = { sv: new Set<string>(), en: new Set<string>() }
+  const collect = (node: DefaultTreeAdapterMap['node'], found: Set<string>): void => {
+    if ('attrs' in node)
+      for (const attr of node.attrs) if (attr.name === 'id') found.add(attr.value)
+    if ('childNodes' in node) for (const child of node.childNodes) collect(child, found)
+  }
+  for (const page of owners)
+    for (const lang of ['sv', 'en'] as const)
+      collect(parseFragment(page.content[lang].html), ids[lang])
+  const pages = document.presentation.pages.map((page) => {
+    if (!owners.includes(page)) return page
+    const content = { ...page.content }
+    for (const lang of ['sv', 'en'] as const) {
+      const variant = page.content[lang]
+      if (!variant.html.includes('data-knc-native="1"')) continue
+      const css = { ...variant.css }
+      for (const mode of ['light', 'dark'] as const) {
+        if (!hasPreview(css[mode])) continue
+        const tree = parse(css[mode])
+        let removed = false
+        walk(tree, {
+          visit: 'Rule',
+          enter(rule, item, list) {
+            const id = bareId(rule)
+            if (
+              id &&
+              /^preview-(?:desktop|mobile)-home-\d+$/.test(id) &&
+              !ids[lang].has(id) &&
+              item &&
+              list
+            ) {
+              list.remove(item)
+              removed = true
+            }
+          },
+        })
+        if (removed) css[mode] = generate(tree)
+      }
+      if (css.light !== variant.css.light || css.dark !== variant.css.dark)
+        content[lang] = { ...variant, css }
+    }
+    return content.sv === page.content.sv && content.en === page.content.en
+      ? page
+      : { ...page, content }
+  })
+  return pages.every((page, index) => page === document.presentation.pages[index])
+    ? document
+    : { ...document, presentation: { ...document.presentation, pages } }
+}
+
 /** The one adoption step every document the Studio takes in passes (load, the source upgrade,
  * backups, conflict merges and resolution, revert, history restore, import): legacy strip zoom
  * becomes card width, legacy legal sheets give way to the token base, created pages drop frozen
- * chrome, and legacy Desktop breakpoints are repaired before the canvas or next publication.
- * Identity when nothing changes; stored history originals stay untouched. */
+ * chrome, and orphaned capture styles and legacy Desktop breakpoints are repaired before the
+ * canvas or next publication. Identity when nothing changes; stored history originals stay untouched. */
 export function normalizeDocument(document: CmsDocument): CmsDocument {
-  return normalizeDesktopCss(
-    dropDocumentChrome(upgradeLegacyLegalPages(normalizeMarqueeZoom(document))),
+  return normalizeCapturedPreviewCss(
+    normalizeDesktopCss(
+      dropDocumentChrome(upgradeLegacyLegalPages(normalizeMarqueeZoom(document))),
+    ),
   )
 }
