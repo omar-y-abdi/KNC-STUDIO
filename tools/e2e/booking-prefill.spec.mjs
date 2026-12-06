@@ -3,6 +3,7 @@ import { harnessOrigin } from './origins.mjs'
 import { installPublicBackend } from './public-fixtures.mjs'
 
 const contact = { name: 'Returning Customer', phone: '0701234567', email: 'returning@example.test' }
+const bookingTime = new Date('2026-09-14T07:00:00Z')
 const receiptProof = 'a'.repeat(64)
 const bookingId = '76000000-0000-4000-8000-000000000001'
 const row = {
@@ -15,7 +16,10 @@ const row = {
   start_at: '2099-01-01T10:00:00Z',
 }
 
-async function setup(context, { consent = true, remembered = false } = {}) {
+async function setup(context, { consent = true, remembered = false, fakeTimers = false } = {}) {
+  // Fixture services are available on weekdays; only the focus race controls timers.
+  if (fakeTimers) await context.clock.install({ time: bookingTime })
+  else await context.clock.setFixedTime(bookingTime)
   await installPublicBackend(context)
   await context.addCookies([
     {
@@ -169,12 +173,11 @@ test('the details sheet takes focus as it opens, so an edit typed at once surviv
   context,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  const state = await setup(context, { remembered: true })
+  const state = await setup(context, { remembered: true, fakeTimers: true })
   let release
   state.hold = new Promise((resolve) => {
     release = resolve
   })
-  await page.clock.install()
   await page.goto(harnessOrigin)
   await service(page)
   // Freeze frames and timers so work the sheet defers past its opening frame stays pending while
