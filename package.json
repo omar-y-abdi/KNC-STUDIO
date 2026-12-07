@@ -63,7 +63,7 @@
     "playwright": "1.65.0",
     "prettier": "^3.9.10",
     "supabase": "2.114.0",
-    "terser": "^5.48.0",
+    "terser": "^5.51.4",
     "@typescript/native": "npm:typescript@7.0.2",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "^8.61.1",
