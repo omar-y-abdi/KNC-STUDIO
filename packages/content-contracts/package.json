@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "css-tree": "3.2.1",
-    "parse5": "8.0.1"
+    "parse5": "8.1.1"
   },
   "scripts": {
     "check": "node ../../tools/modules/run.mjs content-contracts check",
