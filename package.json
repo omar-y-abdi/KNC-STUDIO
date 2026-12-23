@@ -67,7 +67,7 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "^8.61.1",
-    "vite": "8.3.5",
+    "vite": "8.4.5",
     "vitest": "^4.1.12",
     "wrangler": "4.158.0",
     "@types/css-tree": "2.3.11",
